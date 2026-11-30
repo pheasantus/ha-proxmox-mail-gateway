@@ -35,6 +35,7 @@ from .const import (
     API_SPAM_LIST_PATH,
     API_SPAM_STATUS_PATH,
     API_SPAM_USERS_PATH,
+    API_VIRUS_LIST_PATH,
     MAIL_ID_RE,
     REQUEST_TIMEOUT_SECONDS,
     TICKET_VALIDITY_SECONDS,
@@ -407,6 +408,41 @@ class PMGApiClient:
             _LOGGER.debug("get_spam_users: found %d user(s)", len(users))
         return users
 
+    def _parse_quarantine_items(
+        self, raw: Any, *, quarantine_type: str = "spam"
+    ) -> list[QuarantineMessage]:
+        """Parse and sanitize a list of raw PMG quarantine items."""
+        if not isinstance(raw, list):
+            _LOGGER.debug(
+                "get_%s_messages: unexpected response type %s",
+                quarantine_type,
+                type(raw),
+            )
+            return []
+
+        messages: list[QuarantineMessage] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            try:
+                messages.append(
+                    QuarantineMessage.from_api_response(item, quarantine_type=quarantine_type)
+                )
+            except (KeyError, ValueError, TypeError) as exc:
+                _LOGGER.warning(
+                    "Skipping malformed %s quarantine entry (%s: %s)",
+                    quarantine_type,
+                    type(exc).__name__,
+                    exc,
+                )
+        _LOGGER.debug(
+            "get_%s_messages: parsed %d of %d raw items",
+            quarantine_type,
+            len(messages),
+            len(raw),
+        )
+        return messages
+
     async def get_spam_messages(
         self,
         pmail: str | None = None,
@@ -431,28 +467,32 @@ class PMGApiClient:
         if endtime is not None:
             params["endtime"] = str(endtime)
         raw = await self._request("GET", API_SPAM_LIST_PATH, params=params or None)
-        if not isinstance(raw, list):
-            _LOGGER.debug("get_spam_messages: unexpected response type %s", type(raw))
-            return []
+        return self._parse_quarantine_items(raw, quarantine_type="spam")
 
-        messages: list[QuarantineMessage] = []
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-            try:
-                messages.append(QuarantineMessage.from_api_response(item))
-            except (KeyError, ValueError, TypeError) as exc:
-                _LOGGER.warning(
-                    "Skipping malformed quarantine entry (%s: %s)",
-                    type(exc).__name__,
-                    exc,
-                )
-        _LOGGER.debug(
-            "get_spam_messages: parsed %d of %d raw items",
-            len(messages),
-            len(raw),
-        )
-        return messages
+    async def get_virus_messages(
+        self,
+        starttime: int | None = None,
+        endtime: int | None = None,
+    ) -> list[QuarantineMessage]:
+        """Fetch messages held in the PMG virus quarantine.
+
+        Args:
+            starttime: Filter messages created on or after this epoch timestamp.
+            endtime: Filter messages created before this epoch timestamp.
+
+        Returns:
+            List of :class:`.models.QuarantineMessage` objects sorted newest-first.
+        """
+        now = int(time.time())
+        et = endtime if endtime is not None else (now + 86400)
+        st = starttime if starttime is not None else 0
+        params: dict[str, str] = {
+            "starttime": str(st),
+            "endtime": str(et),
+        }
+        raw = await self._request("GET", API_VIRUS_LIST_PATH, params=params)
+        messages = self._parse_quarantine_items(raw, quarantine_type="virus")
+        return sorted(messages, key=lambda m: m.timestamp, reverse=True)
 
     async def get_all_spam_messages(
         self,

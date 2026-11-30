@@ -71,8 +71,8 @@ class PMGDeliverSelectedButton(_PMGBaseButton):
     async def async_press(self) -> None:
         """Deliver selected message."""
         mail_id = self.coordinator.selected_mail_id
-        if not mail_id and self.coordinator.data and self.coordinator.data.messages:
-            mail_id = self.coordinator.data.messages[0].id
+        if not mail_id and self.coordinator.data and self.coordinator.data.all_messages:
+            mail_id = self.coordinator.data.all_messages[0].id
         if mail_id:
             _LOGGER.info("Delivering selected mail_id=%s from quarantine", mail_id)
             await self.coordinator.async_perform_action(mail_id, "deliver")
@@ -91,8 +91,8 @@ class PMGDeleteSelectedButton(_PMGBaseButton):
     async def async_press(self) -> None:
         """Delete selected message."""
         mail_id = self.coordinator.selected_mail_id
-        if not mail_id and self.coordinator.data and self.coordinator.data.messages:
-            mail_id = self.coordinator.data.messages[0].id
+        if not mail_id and self.coordinator.data and self.coordinator.data.all_messages:
+            mail_id = self.coordinator.data.all_messages[0].id
         if mail_id:
             _LOGGER.info("Deleting selected mail_id=%s from quarantine", mail_id)
             await self.coordinator.async_perform_action(mail_id, "delete")
@@ -111,8 +111,8 @@ class PMGWhitelistSelectedButton(_PMGBaseButton):
     async def async_press(self) -> None:
         """Whitelist and deliver selected message."""
         mail_id = self.coordinator.selected_mail_id
-        if not mail_id and self.coordinator.data and self.coordinator.data.messages:
-            mail_id = self.coordinator.data.messages[0].id
+        if not mail_id and self.coordinator.data and self.coordinator.data.all_messages:
+            mail_id = self.coordinator.data.all_messages[0].id
         if mail_id:
             _LOGGER.info("Whitelisting and delivering selected mail_id=%s", mail_id)
             await self.coordinator.async_perform_action(mail_id, "whitelist")
@@ -130,8 +130,8 @@ class PMGDeliverAllButton(_PMGBaseButton):
 
     async def async_press(self) -> None:
         """Deliver all messages."""
-        if self.coordinator.data and self.coordinator.data.messages:
-            all_ids = ";".join(m.id for m in self.coordinator.data.messages)
+        if self.coordinator.data and self.coordinator.data.all_messages:
+            all_ids = ";".join(m.id for m in self.coordinator.data.all_messages)
             _LOGGER.info("Delivering all quarantined messages: %s", all_ids)
             await self.coordinator.async_perform_action(all_ids, "deliver")
 
@@ -148,8 +148,8 @@ class PMGDeleteAllButton(_PMGBaseButton):
 
     async def async_press(self) -> None:
         """Delete all messages."""
-        if self.coordinator.data and self.coordinator.data.messages:
-            all_ids = ";".join(m.id for m in self.coordinator.data.messages)
+        if self.coordinator.data and self.coordinator.data.all_messages:
+            all_ids = ";".join(m.id for m in self.coordinator.data.all_messages)
             _LOGGER.info("Deleting all quarantined messages: %s", all_ids)
             await self.coordinator.async_perform_action(all_ids, "delete")
 

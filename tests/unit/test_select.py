@@ -107,3 +107,30 @@ class TestSelectEntityOptions:
 
         assert coord.selected_mail_id == "MSG002"
         mock_write.assert_called_once()
+
+    def test_options_include_virus_messages_with_label(self) -> None:
+        vmsg = QuarantineMessage(
+            id="VIR001",
+            pmail="victim@example.com",
+            sender="bad@example.com",
+            envelope_sender="b@example.com",
+            subject="Infected",
+            spam_score=0.0,
+            score_positive=0.0,
+            score_negative=0.0,
+            bytes=1000,
+            timestamp=1700000500,
+            seen=False,
+            quarantine_type="virus",
+            virus_name="Eicar",
+        )
+        coord = _make_coordinator([])
+        coord.data = PMGData(
+            status=QuarantineStatus(count=0, avg_spam=0.0, avg_bytes=0.0, mbytes=0.0),
+            messages=[],
+            virus_messages=[vmsg],
+        )
+        sel = PMGQuarantineSelect(coord, _make_entry())
+        assert len(sel.options) == 1
+        assert "[VIR001]" in sel.options[0]
+        assert "[WIRUS: Eicar]" in sel.options[0]

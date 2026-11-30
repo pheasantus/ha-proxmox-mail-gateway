@@ -100,9 +100,13 @@ class QuarantineMessage:
     bytes: int
     timestamp: int
     seen: bool
+    quarantine_type: str = "spam"
+    virus_name: str = ""
 
     @classmethod
-    def from_api_response(cls, data: dict[str, Any]) -> QuarantineMessage:
+    def from_api_response(
+        cls, data: dict[str, Any], *, quarantine_type: str = "spam"
+    ) -> QuarantineMessage:
         """Build a :class:`QuarantineMessage` from a raw PMG API dict.
 
         All string fields are sanitized to remove control characters and
@@ -110,7 +114,8 @@ class QuarantineMessage:
 
         Args:
             data: One element from the ``data`` list in
-                ``GET /quarantine/spam``.
+                ``GET /quarantine/spam`` or ``GET /quarantine/virus``.
+            quarantine_type: Quarantine category (``"spam"`` or ``"virus"``).
 
         Returns:
             A sanitized :class:`QuarantineMessage` instance.
@@ -123,8 +128,10 @@ class QuarantineMessage:
         raw_id = str(data["id"])
         return cls(
             id=_sanitize_string(raw_id, MAX_MAIL_ID_LENGTH),
-            pmail=_sanitize_string(data.get("pmail", ""), MAX_SENDER_LENGTH),
-            sender=_sanitize_string(data.get("from", ""), MAX_SENDER_LENGTH),
+            pmail=_sanitize_string(
+                data.get("pmail") or data.get("receiver", ""), MAX_SENDER_LENGTH
+            ),
+            sender=_sanitize_string(data.get("from") or data.get("sender", ""), MAX_SENDER_LENGTH),
             envelope_sender=_sanitize_string(data.get("envelope_sender", ""), MAX_SENDER_LENGTH),
             subject=_sanitize_string(data.get("subject", ""), MAX_SUBJECT_LENGTH),
             spam_score=_safe_float(data.get("spamlevel", 0.0)),
@@ -133,6 +140,8 @@ class QuarantineMessage:
             bytes=_safe_int(data.get("bytes", 0)),
             timestamp=_safe_int(data.get("time", 0)),
             seen=bool(data.get("seen", False)),
+            quarantine_type=quarantine_type,
+            virus_name=_sanitize_string(data.get("virusname", ""), MAX_SUBJECT_LENGTH),
         )
 
     def as_ha_attribute(self) -> dict[str, Any]:
@@ -149,7 +158,7 @@ class QuarantineMessage:
         except (OSError, OverflowError, ValueError):
             date_str = ""
 
-        return {
+        attr: dict[str, Any] = {
             "id": self.id,
             "sender": self.sender,
             "envelope_sender": self.envelope_sender,
@@ -160,7 +169,11 @@ class QuarantineMessage:
             "timestamp": self.timestamp,
             "date_str": date_str,
             "seen": self.seen,
+            "quarantine_type": self.quarantine_type,
         }
+        if self.virus_name:
+            attr["virus_name"] = self.virus_name
+        return attr
 
 
 @dataclass
@@ -222,5 +235,15 @@ class PMGData:
 
     status: QuarantineStatus
     messages: list[QuarantineMessage] = field(default_factory=list)
+    virus_messages: list[QuarantineMessage] = field(default_factory=list)
     queues: PostfixQueues | None = None
     node: NodeStatus | None = None
+
+    @property
+    def all_messages(self) -> list[QuarantineMessage]:
+        """Return spam and virus quarantined messages merged and sorted newest-first."""
+        return sorted(
+            [*self.messages, *self.virus_messages],
+            key=lambda m: m.timestamp,
+            reverse=True,
+        )

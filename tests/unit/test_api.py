@@ -498,6 +498,37 @@ class TestGetAllSpamMessages:
         ):
             await authenticated_client.get_spam_users(starttime=100, endtime=200)
 
+    async def test_get_virus_messages_parses_virus_fields(
+        self, authenticated_client: PMGApiClient
+    ) -> None:
+        """get_virus_messages parses virusname, receiver, and sets quarantine_type='virus'."""
+        virus_payload: dict[str, Any] = {
+            "data": [
+                {
+                    "id": "C1R38T178467895",
+                    "from": "Sender <sender@example.com>",
+                    "envelope_sender": "bounce@example.com",
+                    "receiver": "victim@example.com",
+                    "subject": "Infected Test Attachment",
+                    "spamlevel": 0,
+                    "bytes": 1426,
+                    "time": 1700000500,
+                    "virusname": "Eicar-Signature (clamav)",
+                }
+            ]
+        }
+        with mock_http(authenticated_client, [{"payload": virus_payload}]):
+            msgs = await authenticated_client.get_virus_messages()
+
+        assert len(msgs) == 1
+        assert msgs[0].id == "C1R38T178467895"
+        assert msgs[0].pmail == "victim@example.com"
+        assert msgs[0].quarantine_type == "virus"
+        assert msgs[0].virus_name == "Eicar-Signature (clamav)"
+        attr = msgs[0].as_ha_attribute()
+        assert attr["quarantine_type"] == "virus"
+        assert attr["virus_name"] == "Eicar-Signature (clamav)"
+
     async def test_partial_failure_returns_successful_results(
         self, authenticated_client: PMGApiClient
     ) -> None:

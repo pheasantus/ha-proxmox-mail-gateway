@@ -79,6 +79,9 @@
       "quarantine_count": {
         "name": "Quarantine count"
       },
+      "virus_quarantine_count": {
+        "name": "Virus quarantine"
+      },
       "avg_spam_score": {
         "name": "Average spam score"
       },

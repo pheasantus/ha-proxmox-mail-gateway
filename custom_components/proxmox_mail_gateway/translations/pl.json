@@ -79,6 +79,9 @@
       "quarantine_count": {
         "name": "Liczba wiadomości w kwarantannie"
       },
+      "virus_quarantine_count": {
+        "name": "Kwarantanna wirusów"
+      },
       "avg_spam_score": {
         "name": "Średni wynik spam"
       },

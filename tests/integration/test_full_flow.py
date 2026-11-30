@@ -134,6 +134,7 @@ def _build_standard_pmg_responses(
     spam_status: dict[str, Any] | None = None,
     spam_users: dict[str, Any] | None = None,
     spam_messages: dict[str, Any] | None = None,
+    virus_messages: dict[str, Any] | None = None,
     postfix: dict[str, Any] | None = None,
     node: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
@@ -144,6 +145,7 @@ def _build_standard_pmg_responses(
         {"payload": spam_users or MOCK_SPAM_USERS_RESPONSE},
         {"payload": spam_messages or MOCK_SPAM_MESSAGES_RESPONSE},
         {"payload": spam_messages or MOCK_SPAM_MESSAGES_RESPONSE},
+        {"payload": virus_messages or {"data": []}},
     ]
     if postfix is not None:
         resps.append({"payload": postfix})
@@ -230,8 +232,8 @@ class TestFullIntegrationFlow:
         coordinator: PMGDataUpdateCoordinator = hass.data[DOMAIN][config_entry.entry_id]
         assert coordinator.last_update_success is True
 
-        # Check entity registration (2 quarantine + 3 postfix + 1 node = 6)
-        assert len(entities) == 6
+        # Check entity registration (3 quarantine + 3 postfix + 1 node = 7)
+        assert len(entities) == 7
         count_sensor = next(e for e in entities if isinstance(e, PMGQuarantineCountSensor))
         score_sensor = next(e for e in entities if isinstance(e, PMGAvgSpamSensor))
         active_sensor = next(
@@ -316,6 +318,7 @@ class TestFullIntegrationFlow:
             {"payload": MOCK_SPAM_USERS_RESPONSE},
             {"payload": updated_messages_resp},
             {"payload": updated_messages_resp},
+            {"payload": {"data": []}},
             {"payload": MOCK_POSTFIX_QUEUE_RESPONSE},
             {"payload": MOCK_NODE_STATUS_RESPONSE},
         ]
@@ -373,6 +376,7 @@ class TestFullIntegrationFlow:
                 {"payload": MOCK_SPAM_USERS_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
+                {"payload": {"data": []}},
                 {"payload": MOCK_POSTFIX_QUEUE_RESPONSE},
                 {"payload": MOCK_NODE_STATUS_RESPONSE},
             ],
@@ -388,6 +392,7 @@ class TestFullIntegrationFlow:
                 {"payload": MOCK_SPAM_USERS_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
+                {"payload": {"data": []}},
                 {"payload": MOCK_POSTFIX_QUEUE_RESPONSE},
                 {"payload": MOCK_NODE_STATUS_RESPONSE},
             ],
@@ -403,6 +408,7 @@ class TestFullIntegrationFlow:
                 {"payload": MOCK_SPAM_USERS_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
+                {"payload": {"data": []}},
                 {"payload": MOCK_POSTFIX_QUEUE_RESPONSE},
                 {"payload": MOCK_NODE_STATUS_RESPONSE},
             ],
@@ -418,6 +424,7 @@ class TestFullIntegrationFlow:
                 {"payload": MOCK_SPAM_USERS_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
+                {"payload": {"data": []}},
                 {"payload": MOCK_POSTFIX_QUEUE_RESPONSE},
                 {"payload": MOCK_NODE_STATUS_RESPONSE},
             ],
@@ -524,6 +531,7 @@ class TestFullIntegrationFlow:
                 {"payload": MOCK_SPAM_USERS_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
                 {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
+                {"payload": {"data": []}},
                 {"payload": MOCK_POSTFIX_QUEUE_RESPONSE},
                 {"payload": MOCK_NODE_STATUS_RESPONSE},
             ],

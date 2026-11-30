@@ -92,6 +92,12 @@ class PMGDataUpdateCoordinator(DataUpdateCoordinator[PMGData]):
             status = await self.api.get_spam_status()
             messages = await self.api.get_all_spam_messages()
 
+            virus_messages = []
+            try:
+                virus_messages = await self.api.get_virus_messages()
+            except PMGError as exc:
+                _LOGGER.debug("Virus quarantine fetch skipped: %s", type(exc).__name__)
+
             # Optional Postfix queue metrics
             queues = None
             if self.entry.options.get(CONF_ENABLE_POSTFIX_SENSORS, DEFAULT_ENABLE_POSTFIX_SENSORS):
@@ -118,31 +124,43 @@ class PMGDataUpdateCoordinator(DataUpdateCoordinator[PMGData]):
             raise UpdateFailed(f"PMG data fetch failed: {exc}") from exc
 
         # ── Event detection: fire events only for NEW messages ────────────────
-        current_ids: set[str] = {m.id for m in messages}
+        all_messages = sorted(
+            [*messages, *virus_messages],
+            key=lambda m: m.timestamp,
+            reverse=True,
+        )
+        current_ids: set[str] = {m.id for m in all_messages}
 
         if not self._first_run:
             new_ids: set[str] = current_ids - self._known_mail_ids
-            for message in messages:
+            for message in all_messages:
                 if message.id in new_ids:
-                    self.hass.bus.async_fire(
-                        EVENT_MAIL_QUARANTINED,
-                        {
-                            "mail_id": message.id,
-                            "sender": message.sender,
-                            "recipient": message.pmail,
-                            "subject": message.subject,
-                            "spam_score": message.spam_score,
-                            "time": message.timestamp,
-                        },
-                    )
+                    payload: dict[str, object] = {
+                        "mail_id": message.id,
+                        "sender": message.sender,
+                        "recipient": message.pmail,
+                        "subject": message.subject,
+                        "spam_score": message.spam_score,
+                        "time": message.timestamp,
+                        "quarantine_type": message.quarantine_type,
+                    }
+                    if message.virus_name:
+                        payload["virus_name"] = message.virus_name
+                    self.hass.bus.async_fire(EVENT_MAIL_QUARANTINED, payload)
                     _LOGGER.debug("New quarantined mail detected: id=%s", message.id)
 
         self._first_run = False
         self._known_mail_ids = current_ids
         if not self.selected_mail_id or self.selected_mail_id not in current_ids:
-            self.selected_mail_id = messages[0].id if messages else None
+            self.selected_mail_id = all_messages[0].id if all_messages else None
 
-        return PMGData(status=status, messages=messages, queues=queues, node=node)
+        return PMGData(
+            status=status,
+            messages=messages,
+            virus_messages=virus_messages,
+            queues=queues,
+            node=node,
+        )
 
     # ── Action helper ─────────────────────────────────────────────────────────
 
@@ -161,19 +179,17 @@ class PMGDataUpdateCoordinator(DataUpdateCoordinator[PMGData]):
         # Immediate optimistic removal of the acted-upon IDs so UI updates right away
         acted_ids = set(mail_id.split(";"))
         if self.data:
+            removed_spam = sum(1 for m in self.data.messages if m.id in acted_ids)
             if self.data.messages:
-                removed_count = sum(1 for m in self.data.messages if m.id in acted_ids)
                 self.data.messages = [m for m in self.data.messages if m.id not in acted_ids]
-                self._known_mail_ids -= acted_ids
-                if self.data.status:
-                    self.data.status.count = max(
-                        0, self.data.status.count - (removed_count or len(acted_ids))
-                    )
-            elif self.data.status:
-                self.data.status.count = max(0, self.data.status.count - len(acted_ids))
+            if self.data.virus_messages:
+                self.data.virus_messages = [
+                    m for m in self.data.virus_messages if m.id not in acted_ids
+                ]
+            self._known_mail_ids -= acted_ids
+            if self.data.status and removed_spam:
+                self.data.status.count = max(0, self.data.status.count - removed_spam)
         if self.selected_mail_id in acted_ids:
-            remaining = (
-                [m.id for m in self.data.messages if m.id not in acted_ids] if self.data else []
-            )
+            remaining = [m.id for m in self.data.all_messages] if self.data else []
             self.selected_mail_id = remaining[0] if remaining else None
         await self.async_request_refresh()

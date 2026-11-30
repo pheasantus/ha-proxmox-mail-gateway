@@ -57,13 +57,17 @@ class PMGQuarantineSelect(CoordinatorEntity[PMGDataUpdateCoordinator], SelectEnt
     @property
     def options(self) -> list[str]:
         """Return available options built from currently quarantined messages."""
-        if not self.coordinator.data or not self.coordinator.data.messages:
+        if not self.coordinator.data or not self.coordinator.data.all_messages:
             return [EMPTY_OPTION]
         opts: list[str] = []
-        for m in self.coordinator.data.messages:
+        for m in self.coordinator.data.all_messages:
             subj = m.subject[:40] if m.subject else "(brak tematu)"
             sender = m.sender[:25] if m.sender else "(brak nadawcy)"
-            opts.append(f"[{m.id}] {sender}: {subj} ({m.spam_score})")
+            if m.quarantine_type == "virus":
+                tag = f"WIRUS: {m.virus_name[:20]}" if m.virus_name else "WIRUS"
+                opts.append(f"[{m.id}] [{tag}] {sender}: {subj}")
+            else:
+                opts.append(f"[{m.id}] {sender}: {subj} ({m.spam_score})")
         return opts
 
     @property
@@ -78,8 +82,8 @@ class PMGQuarantineSelect(CoordinatorEntity[PMGDataUpdateCoordinator], SelectEnt
                 if f"[{sel_id}]" in opt:
                     return opt
         # Default to first available option
-        if self.coordinator.data and self.coordinator.data.messages:
-            first_msg = self.coordinator.data.messages[0]
+        if self.coordinator.data and self.coordinator.data.all_messages:
+            first_msg = self.coordinator.data.all_messages[0]
             self.coordinator.selected_mail_id = first_msg.id
             for opt in opts:
                 if f"[{first_msg.id}]" in opt:

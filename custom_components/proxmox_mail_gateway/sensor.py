@@ -49,6 +49,7 @@ async def async_setup_entry(
 
     entities: list[SensorEntity] = [
         PMGQuarantineCountSensor(coordinator, entry),
+        PMGVirusQuarantineCountSensor(coordinator, entry),
         PMGAvgSpamSensor(coordinator, entry),
     ]
 
@@ -143,6 +144,43 @@ class PMGQuarantineCountSensor(PMGBaseSensor):
             "messages": [m.as_ha_attribute() for m in data.messages],
             "avg_spam_level": round(data.status.avg_spam, 2),
             "recipients": sorted({m.pmail for m in data.messages}),
+        }
+
+
+# ── Virus quarantine count ────────────────────────────────────────────────────
+
+
+class PMGVirusQuarantineCountSensor(PMGBaseSensor):
+    """Sensor reporting the number of messages held in the virus quarantine."""
+
+    _attr_native_unit_of_measurement = "messages"
+    _attr_translation_key = "virus_quarantine_count"
+
+    def __init__(self, coordinator: PMGDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_virus_quarantine_count"
+
+    @property
+    def icon(self) -> str:
+        """Return a biohazard icon when viruses are present, shield otherwise."""
+        return "mdi:biohazard" if self.native_value > 0 else "mdi:shield-check-outline"
+
+    @property
+    def native_value(self) -> int:
+        """Return the total virus-quarantined message count."""
+        if not self.coordinator.data:
+            return 0
+        return len(self.coordinator.data.virus_messages)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return virus message list and recipients."""
+        if not self.coordinator.data:
+            return {}
+        data: PMGData = self.coordinator.data
+        return {
+            "messages": [m.as_ha_attribute() for m in data.virus_messages],
+            "recipients": sorted({m.pmail for m in data.virus_messages if m.pmail}),
         }
 
 

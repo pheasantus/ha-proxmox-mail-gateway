@@ -19,6 +19,7 @@ from custom_components.proxmox_mail_gateway.sensor import (
     PMGNodeCpuSensor,
     PMGPostfixQueueSensor,
     PMGQuarantineCountSensor,
+    PMGVirusQuarantineCountSensor,
 )
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -249,6 +250,43 @@ class TestPostfixQueueSensor:
         sensor = PMGPostfixQueueSensor(_make_coordinator(), entry, "incoming")
         assert sensor._attr_translation_key is not None
         assert "incoming" in sensor._attr_translation_key
+
+
+class TestVirusQuarantineCountSensor:
+    """Tests for PMGVirusQuarantineCountSensor."""
+
+    def test_native_value_and_icon_with_viruses(self) -> None:
+        """Returns count of virus_messages and biohazard icon when non-empty."""
+        vmsg = QuarantineMessage(
+            id="VIR001",
+            pmail="victim@example.com",
+            sender="bad@example.com",
+            envelope_sender="b@example.com",
+            subject="Malware",
+            spam_score=0.0,
+            score_positive=0.0,
+            score_negative=0.0,
+            bytes=1024,
+            timestamp=1700000000,
+            seen=False,
+            quarantine_type="virus",
+            virus_name="Eicar-Test-Signature",
+        )
+        data = _make_data()
+        data.virus_messages = [vmsg]
+        sensor = PMGVirusQuarantineCountSensor(_make_coordinator(data), _make_entry())
+        assert sensor.native_value == 1
+        assert sensor.icon == "mdi:biohazard"
+        attrs = sensor.extra_state_attributes
+        assert len(attrs["messages"]) == 1
+        assert attrs["messages"][0]["virus_name"] == "Eicar-Test-Signature"
+        assert attrs["recipients"] == ["victim@example.com"]
+
+    def test_native_value_zero_and_shield_icon_when_empty(self) -> None:
+        """Returns 0 and shield icon when no virus messages are quarantined."""
+        sensor = PMGVirusQuarantineCountSensor(_make_coordinator(_make_data()), _make_entry())
+        assert sensor.native_value == 0
+        assert sensor.icon == "mdi:shield-check-outline"
 
 
 # ══════════════════════════════════════════════════════════════════════════════

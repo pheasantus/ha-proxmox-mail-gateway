@@ -79,6 +79,7 @@ def _make_api() -> MagicMock:
     api = MagicMock()
     api.get_spam_status = AsyncMock(return_value=_make_status())
     api.get_all_spam_messages = AsyncMock(return_value=[])
+    api.get_virus_messages = AsyncMock(return_value=[])
     api.get_postfix_queues = AsyncMock(return_value=PostfixQueues(active=2, deferred=0, incoming=1))
     api.get_node_status = AsyncMock(
         return_value=NodeStatus(
