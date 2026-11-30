@@ -389,7 +389,23 @@ class PMGApiClient:
         if not isinstance(raw, list):
             _LOGGER.debug("get_spam_users: unexpected response type %s", type(raw))
             return []
-        return [str(item["mail"]) for item in raw if isinstance(item, dict) and "mail" in item]
+        users: list[str] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            addr = item.get("mail") or item.get("pmail")
+            if addr:
+                users.append(str(addr))
+        if raw and not users:
+            sample_keys = sorted(raw[0].keys()) if isinstance(raw[0], dict) else type(raw[0])
+            _LOGGER.debug(
+                "get_spam_users: %d items returned but none matched mail/pmail (sample keys: %s)",
+                len(raw),
+                sample_keys,
+            )
+        else:
+            _LOGGER.debug("get_spam_users: found %d user(s)", len(users))
+        return users
 
     async def get_spam_messages(
         self,
@@ -416,6 +432,7 @@ class PMGApiClient:
             params["endtime"] = str(endtime)
         raw = await self._request("GET", API_SPAM_LIST_PATH, params=params or None)
         if not isinstance(raw, list):
+            _LOGGER.debug("get_spam_messages: unexpected response type %s", type(raw))
             return []
 
         messages: list[QuarantineMessage] = []
@@ -430,6 +447,11 @@ class PMGApiClient:
                     type(exc).__name__,
                     exc,
                 )
+        _LOGGER.debug(
+            "get_spam_messages: parsed %d of %d raw items",
+            len(messages),
+            len(raw),
+        )
         return messages
 
     async def get_all_spam_messages(
@@ -439,19 +461,25 @@ class PMGApiClient:
     ) -> list[QuarantineMessage]:
         """Fetch quarantined messages for all recipients.
 
-        Queries /quarantine/spamusers with a 30-day lookback window (passing both
-        starttime and endtime, because PMG defaults endtime to starttime + 86400)
-        and fetches quarantined messages for each discovered mailbox.
+        Queries /quarantine/spamusers across the full quarantine retention
+        (``starttime=0`` to ``now + 86400`` to tolerate clock skew) and fetches
+        quarantined messages for each discovered mailbox.
 
         Returns:
             All quarantine messages merged and sorted newest-first.
         """
         now = int(time.time())
-        et = endtime if endtime is not None else now
-        st = starttime if starttime is not None else (et - 30 * 86400)
+        et = endtime if endtime is not None else (now + 86400)
+        st = starttime if starttime is not None else 0
         users = await self.get_spam_users(starttime=st, endtime=et)
         if not users:
-            return []
+            # Fallback: some PMG setups allow /quarantine/spam without pmail.
+            try:
+                fallback = await self.get_spam_messages(pmail=None, starttime=st, endtime=et)
+            except PMGServerError as exc:
+                _LOGGER.debug("Fallback /quarantine/spam without pmail skipped: %s", exc)
+                return []
+            return sorted(fallback, key=lambda m: m.timestamp, reverse=True)
 
         results = await asyncio.gather(
             *[self.get_spam_messages(email, starttime=st, endtime=et) for email in users],

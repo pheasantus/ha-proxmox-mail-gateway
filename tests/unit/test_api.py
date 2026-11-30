@@ -429,15 +429,42 @@ class TestGetAllSpamMessages:
         assert messages[1].id == "MSG002"
 
     async def test_empty_user_list_returns_empty(self, authenticated_client: PMGApiClient) -> None:
-        """No users → no messages, no further network calls."""
-        with mock_http(authenticated_client, [{"payload": {"data": []}}]):
+        """No users → fallback returns empty list if /quarantine/spam also returns empty."""
+        with mock_http(
+            authenticated_client,
+            [{"payload": {"data": []}}, {"payload": {"data": []}}],
+        ):
             messages = await authenticated_client.get_all_spam_messages()
         assert messages == []
 
-    async def test_passes_both_starttime_and_endtime_for_30_day_window(
+    async def test_empty_user_list_uses_fallback_messages(
         self, authenticated_client: PMGApiClient
     ) -> None:
-        """get_all_spam_messages passes both starttime and endtime covering a 30-day window."""
+        """If spamusers is empty, fallback /quarantine/spam without pmail is queried."""
+        with mock_http(
+            authenticated_client,
+            [
+                {"payload": {"data": []}},
+                {"payload": MOCK_SPAM_MESSAGES_RESPONSE},
+            ],
+        ):
+            messages = await authenticated_client.get_all_spam_messages()
+        assert len(messages) == 1
+        assert messages[0].id == "C0R17T196878491"
+
+    async def test_spamusers_accepts_pmail_key(self, authenticated_client: PMGApiClient) -> None:
+        """get_spam_users handles both 'mail' and 'pmail' keys."""
+        with mock_http(
+            authenticated_client,
+            [{"payload": {"data": [{"pmail": "alt@example.com"}]}}],
+        ):
+            users = await authenticated_client.get_spam_users()
+        assert users == ["alt@example.com"]
+
+    async def test_passes_both_starttime_and_endtime_for_full_window(
+        self, authenticated_client: PMGApiClient
+    ) -> None:
+        """get_all_spam_messages passes starttime=0 and future-buffered endtime."""
         captured_params: list[dict[str, str] | None] = []
 
         async def _capture_request(method: str, url: str, **kwargs: Any) -> _FakeResponse:
@@ -446,6 +473,7 @@ class TestGetAllSpamMessages:
                 return _make_fake(payload={"data": [{"mail": "user@example.com"}]})
             return _make_fake(payload={"data": []})
 
+        now = int(time.time())
         with patch.object(
             authenticated_client._session, "_request", AsyncMock(side_effect=_capture_request)
         ):
@@ -454,9 +482,8 @@ class TestGetAllSpamMessages:
         assert len(captured_params) == 2
         for params in captured_params:
             assert params is not None
-            assert "starttime" in params
-            assert "endtime" in params
-            assert int(params["endtime"]) - int(params["starttime"]) == 30 * 86400
+            assert params["starttime"] == "0"
+            assert int(params["endtime"]) >= now + 86000
 
     async def test_http_400_raises_server_error_with_body(
         self, authenticated_client: PMGApiClient
